@@ -1,6 +1,19 @@
 from datetime import datetime
 from typing import Annotated
-from pydantic import BaseModel, EmailStr, Field, ConfigDict, StringConstraints
+from pydantic import BaseModel, EmailStr, Field, ConfigDict, StringConstraints, field_validator
+
+# Canonical spellings for the status field. The list filters already
+# match status case-insensitively, but writes rejected anything but
+# the exact capitalisation ("active" came back 422). Values are
+# normalised to the canonical spelling before the pattern check;
+# anything unrecognised is passed through so the pattern still
+# rejects it with a 422.
+_VALID_STATUSES = {"active": "Active", "inactive": "Inactive", "graduated": "Graduated"}
+
+def _normalize_status(value):
+    if isinstance(value, str):
+        return _VALID_STATUSES.get(value.strip().lower(), value.strip())
+    return value
 
 class StudentBase(BaseModel):
     # strip_whitespace: a value pasted with leading/trailing spaces
@@ -14,6 +27,11 @@ class StudentBase(BaseModel):
     major: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=100)]
     gpa: float = Field(ge=0.0, le=4.0)
     status: Annotated[str, StringConstraints(strip_whitespace=True, pattern="^(Active|Inactive|Graduated)$")] = Field(default="Active")
+
+    @field_validator("status", mode="before")
+    @classmethod
+    def _normalize_status_value(cls, value):
+        return _normalize_status(value)
 
 class StudentCreate(StudentBase):
     pass
@@ -32,6 +50,13 @@ class StudentUpdate(BaseModel):
     major: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=100)] = Field(default=None)
     gpa: float = Field(default=None, ge=0.0, le=4.0)
     status: Annotated[str, StringConstraints(strip_whitespace=True, pattern="^(Active|Inactive|Graduated)$")] = Field(default=None)
+
+    @field_validator("status", mode="before")
+    @classmethod
+    def _normalize_status_value(cls, value):
+        # None means "not provided" for a partial update; leave it so
+        # the field is excluded, not stored.
+        return _normalize_status(value)
 
 class StudentOut(StudentBase):
     id: int

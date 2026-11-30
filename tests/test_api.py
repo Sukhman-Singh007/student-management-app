@@ -160,6 +160,36 @@ def test_majors_list_and_stats_group_by_case():
         for sid in created_ids:
             client.delete(f"/api/students/{sid}")
 
+def test_status_is_normalized_on_write():
+    # Reads already matched status case-insensitively, but writes
+    # rejected anything but the exact capitalisation ("active" came
+    # back 422). Lowercase, uppercase and padded spellings are now
+    # stored in their canonical form.
+    for i, (given, expected) in enumerate((
+        ("active", "Active"), ("ACTIVE", "Active"),
+        ("  inactive  ", "Inactive"), ("graduated", "Graduated"),
+    )):
+        resp = client.post("/api/students", json={
+            "student_number": f"STAT0{i}", "first_name": "Status",
+            "last_name": f"Test{i}",
+            "email": f"status.test{i}@example.edu",
+            "major": "Computer Science", "gpa": 3.0, "status": given,
+        })
+        assert resp.status_code == 201
+        assert resp.json()["status"] == expected
+        sid = resp.json()["id"]
+        try:
+            # The same normalisation applies to partial updates, and
+            # an unrecognised value is still rejected.
+            updated = client.put(f"/api/students/{sid}",
+                                 json={"status": "GRADUATED"})
+            assert updated.status_code == 200
+            assert updated.json()["status"] == "Graduated"
+            assert client.put(f"/api/students/{sid}",
+                              json={"status": "Unknown"}).status_code == 422
+        finally:
+            client.delete(f"/api/students/{sid}")
+
 def test_concurrent_duplicate_create_returns_409_not_500():
     # Two creates with the same email arriving at once used to slip
     # past the duplicate pre-check together: the second insert hit
