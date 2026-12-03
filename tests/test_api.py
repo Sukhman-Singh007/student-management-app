@@ -306,3 +306,48 @@ def test_list_pagination():
     finally:
         for sid in created_ids:
             client.delete(f"/api/students/{sid}")
+
+def test_non_finite_gpa_returns_422():
+    # NaN and Infinity are not valid JSON numbers, but Python's json
+    # parser accepts them, so they reach validation — which correctly
+    # rejects them (gpa must be <= 4.0). The 422 error payload echoes
+    # the rejected value, and a NaN/Infinity in that payload cannot be
+    # rendered as JSON, so the request used to answer 500 instead of
+    # 422. The custom validation handler renders them as strings.
+    for i, (raw, rendered) in enumerate((
+        ("NaN", "nan"), ("Infinity", "inf"), ("-Infinity", "-inf"),
+    )):
+        body = (
+            '{"student_number":"TEST2%02d","first_name":"Test","last_name":"Student",'
+            '"email":"nonfinite%d@example.edu","major":"Computer Science",'
+            '"gpa":%s,"status":"Active"}' % (i, i, raw)
+        )
+        resp = client.post(
+            "/api/students", content=body,
+            headers={"Content-Type": "application/json"},
+        )
+        assert resp.status_code == 422, (raw, resp.status_code, resp.text[:200])
+        assert rendered in resp.text
+    # Nothing was stored: the list must not contain the rejected rows.
+    numbers = {s["student_number"] for s in client.get("/api/students").json()}
+    assert not numbers & {"TEST200", "TEST201", "TEST202"}
+
+def test_non_finite_gpa_on_update_returns_422():
+    payload = {
+        "student_number": "TEST203", "first_name": "Test",
+        "last_name": "Student", "email": "nonfinite3@example.edu",
+        "major": "Computer Science", "gpa": 3.5, "status": "Active",
+    }
+    created = client.post("/api/students", json=payload)
+    assert created.status_code == 201
+    sid = created.json()["id"]
+    try:
+        resp = client.put(
+            f"/api/students/{sid}", content='{"gpa": NaN}',
+            headers={"Content-Type": "application/json"},
+        )
+        assert resp.status_code == 422, (resp.status_code, resp.text[:200])
+        # The stored GPA is unchanged.
+        assert client.get(f"/api/students/{sid}").json()["gpa"] == 3.5
+    finally:
+        client.delete(f"/api/students/{sid}")

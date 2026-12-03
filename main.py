@@ -1,9 +1,11 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
+import math
 import time
 
 from fastapi import FastAPI, Depends, HTTPException, Request, Query
-from fastapi.responses import HTMLResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
@@ -30,6 +32,24 @@ app = FastAPI(
 
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 templates = Jinja2Templates(directory=BASE_DIR / "templates")
+
+def _sanitize_non_finite(value):
+    # FastAPI's 422 error payload echoes the rejected input value, and a
+    # NaN/Infinity in that payload cannot be rendered as JSON (Starlette
+    # encodes with allow_nan=False), so a request like {"gpa": NaN} —
+    # which validation correctly rejects — used to answer 500 instead
+    # of 422. Render non-finite floats as their name instead.
+    if isinstance(value, float) and not math.isfinite(value):
+        return repr(value)
+    if isinstance(value, dict):
+        return {key: _sanitize_non_finite(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_sanitize_non_finite(item) for item in value]
+    return value
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    return JSONResponse(status_code=422, content={"detail": _sanitize_non_finite(exc.errors())})
 
 @app.get("/", response_class=HTMLResponse)
 def dashboard(request: Request):
