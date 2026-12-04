@@ -307,6 +307,37 @@ def test_list_pagination():
         for sid in created_ids:
             client.delete(f"/api/students/{sid}")
 
+def test_boolean_gpa_is_rejected():
+    # JSON true/false are not numbers, but Pydantic coerces bool to
+    # float (bool subclasses int), so {"gpa": true} used to be
+    # accepted and stored as a 1.0 GPA — and {"gpa": false} on
+    # update overwrote a real GPA with 0.0. Booleans must be
+    # rejected with a 422 on both create and update.
+    base = {
+        "student_number": "TEST204", "first_name": "Bool",
+        "last_name": "Test", "email": "bool.test@example.edu",
+        "major": "Computer Science", "status": "Active",
+    }
+    for value in (True, False):
+        resp = client.post("/api/students", json=dict(base, gpa=value))
+        assert resp.status_code == 422, (value, resp.status_code, resp.text[:200])
+    # Nothing was stored.
+    numbers = {s["student_number"] for s in client.get("/api/students").json()}
+    assert "TEST204" not in numbers
+    # A plain integer GPA still works (3 -> 3.0), and a boolean
+    # update is rejected without touching the stored GPA.
+    created = client.post("/api/students", json=dict(base, gpa=3))
+    assert created.status_code == 201
+    assert created.json()["gpa"] == 3.0
+    sid = created.json()["id"]
+    try:
+        for value in (True, False):
+            resp = client.put(f"/api/students/{sid}", json={"gpa": value})
+            assert resp.status_code == 422, (value, resp.status_code, resp.text[:200])
+        assert client.get(f"/api/students/{sid}").json()["gpa"] == 3.0
+    finally:
+        client.delete(f"/api/students/{sid}")
+
 def test_non_finite_gpa_returns_422():
     # NaN and Infinity are not valid JSON numbers, but Python's json
     # parser accepts them, so they reach validation — which correctly

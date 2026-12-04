@@ -39,13 +39,20 @@ def _sanitize_non_finite(value):
     # encodes with allow_nan=False), so a request like {"gpa": NaN} —
     # which validation correctly rejects — used to answer 500 instead
     # of 422. Render non-finite floats as their name instead.
+    # The payload can also carry non-serializable values: a custom
+    # validator's ValueError lands in the error's "ctx" ({"error":
+    # ValueError(...)}), which json.dumps cannot render either — the
+    # same 500 instead of 422. Anything that is not plain JSON data
+    # is rendered as its string form.
     if isinstance(value, float) and not math.isfinite(value):
         return repr(value)
     if isinstance(value, dict):
         return {key: _sanitize_non_finite(item) for key, item in value.items()}
     if isinstance(value, (list, tuple)):
         return [_sanitize_non_finite(item) for item in value]
-    return value
+    if isinstance(value, (str, int, bool)) or value is None:
+        return value
+    return str(value)
 
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError):

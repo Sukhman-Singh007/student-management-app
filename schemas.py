@@ -15,6 +15,17 @@ def _normalize_status(value):
         return _VALID_STATUSES.get(value.strip().lower(), value.strip())
     return value
 
+def _reject_bool_gpa(value):
+    # JSON true/false are not numbers, but Pydantic coerces bool to
+    # float (True -> 1.0) because bool subclasses int — so
+    # {"gpa": true} used to be accepted and stored as a 1.0 GPA.
+    # Reject booleans so they answer 422 like any other bad GPA.
+    # None is passed through: the float type check still rejects an
+    # explicit null with a 422, as before.
+    if isinstance(value, bool):
+        raise ValueError("gpa must be a number, not true/false")
+    return value
+
 class StudentBase(BaseModel):
     # strip_whitespace: a value pasted with leading/trailing spaces
     # ("  Data Science  ") used to be stored padded, so the major
@@ -32,6 +43,11 @@ class StudentBase(BaseModel):
     @classmethod
     def _normalize_status_value(cls, value):
         return _normalize_status(value)
+
+    @field_validator("gpa", mode="before")
+    @classmethod
+    def _gpa_must_be_a_number(cls, value):
+        return _reject_bool_gpa(value)
 
 class StudentCreate(StudentBase):
     pass
@@ -57,6 +73,14 @@ class StudentUpdate(BaseModel):
         # None means "not provided" for a partial update; leave it so
         # the field is excluded, not stored.
         return _normalize_status(value)
+
+    @field_validator("gpa", mode="before")
+    @classmethod
+    def _gpa_must_be_a_number(cls, value):
+        # None means "not provided" for a partial update; pass it
+        # through so the float type check still rejects an explicit
+        # null with a 422, as before.
+        return _reject_bool_gpa(value)
 
 class StudentOut(StudentBase):
     id: int
