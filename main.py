@@ -194,7 +194,11 @@ def delete_student(student_id: int, db: Session = Depends(get_db)):
 @app.get("/api/stats")
 def stats(db: Session = Depends(get_db)):
     total = db.query(func.count(Student.id)).scalar() or 0
-    active = db.query(func.count(Student.id)).filter(Student.status == "Active").scalar() or 0
+    # Match case-insensitively, like the list filter: rows stored
+    # with a non-canonical spelling ("active", "ACTIVE" — e.g. legacy
+    # rows written before status was normalised on write) are active
+    # students too, and the exact-match comparison missed them.
+    active = db.query(func.count(Student.id)).filter(func.lower(Student.status) == "active").scalar() or 0
     avg_gpa = db.query(func.avg(Student.gpa)).scalar()
     # Majors are counted case-insensitively: "Computer Science" and
     # "computer science" are one major, just as the list filter

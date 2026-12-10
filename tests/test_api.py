@@ -190,6 +190,48 @@ def test_status_is_normalized_on_write():
         finally:
             client.delete(f"/api/students/{sid}")
 
+def test_stats_active_count_is_case_insensitive():
+    # /api/stats counted active students with an exact-match
+    # comparison (status == "Active") while the list filter already
+    # matched case-insensitively — so a row stored with a
+    # non-canonical spelling ("active", "ACTIVE") was listed by the
+    # filter but missing from the stats count. Writes now normalise
+    # status to the canonical spelling, but legacy rows written
+    # before that (or inserted directly) can still carry other
+    # casings, so the count itself must not depend on casing.
+    from database import SessionLocal
+    from models import Student
+
+    before = client.get("/api/stats").json()
+    db = SessionLocal()
+    legacy = [
+        Student(student_number="LEG090", first_name="Legacy", last_name="A",
+                email="legacy90@example.edu", major="Biology", gpa=3.0,
+                status="active"),
+        Student(student_number="LEG091", first_name="Legacy", last_name="B",
+                email="legacy91@example.edu", major="Biology", gpa=3.0,
+                status="ACTIVE"),
+        Student(student_number="LEG092", first_name="Legacy", last_name="C",
+                email="legacy92@example.edu", major="Biology", gpa=3.0,
+                status="inactive"),
+    ]
+    db.add_all(legacy)
+    db.commit()
+    db.close()
+    try:
+        after = client.get("/api/stats").json()
+        # Both active spellings count; the inactive one does not.
+        assert after["total_students"] == before["total_students"] + 3
+        assert after["active_students"] == before["active_students"] + 2
+        # And the list filter agrees with the count.
+        listed = client.get("/api/students", params={"status": "active"}).json()
+        assert len([s for s in listed if s["student_number"] in ("LEG090", "LEG091")]) == 2
+    finally:
+        db = SessionLocal()
+        db.query(Student).filter(Student.student_number.in_(("LEG090", "LEG091", "LEG092"))).delete(synchronize_session=False)
+        db.commit()
+        db.close()
+
 def test_concurrent_duplicate_create_returns_409_not_500():
     # Two creates with the same email arriving at once used to slip
     # past the duplicate pre-check together: the second insert hit
