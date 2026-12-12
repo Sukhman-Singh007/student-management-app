@@ -11,7 +11,7 @@ A full-stack academic record management application built with Python, FastAPI, 
 ## Features
 - Create, read, update, and delete student records
 - Search students by name, email, or student ID
-- Filter by academic status
+- Filter by academic status and major (major options are loaded from `/api/majors`)
 - Dashboard statistics for students, GPA, and majors
 - PostgreSQL persistence with SQLAlchemy
 - Pydantic request validation
@@ -76,9 +76,13 @@ pytest -v
 | PUT | `/api/students/{id}` | Update student |
 | DELETE | `/api/students/{id}` | Delete student |
 | GET | `/api/stats` | Dashboard statistics |
+| GET | `/api/majors` | Distinct majors, grouped case-insensitively |
 | GET | `/api/benchmark` | Measure DB query latency |
 
 ## Resume accuracy
 The application genuinely implements FastAPI, PostgreSQL, REST APIs, structured error handling, validation, transactions, rollback behavior, and automated integration-style API tests.
 
 Do not claim a specific performance improvement such as “40% faster” until you have measured a baseline and compared it with this implementation. Likewise, phrase reliability claims around the tests actually performed rather than claiming production outcomes that were not measured.
+
+## AI assistance
+Some development and maintenance of this project was assisted by Muse (AI). All code is reviewed and tested before it is committed.

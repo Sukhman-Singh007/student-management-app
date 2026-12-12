@@ -28,6 +28,30 @@ function notice(message, error=false) {
   setTimeout(() => { $("notice").className=""; $("notice").textContent=""; }, 3000);
 }
 
+// The API has always supported filtering by major (and /api/majors
+// lists the distinct majors), but the dashboard only exposed search
+// and status, so there was no way to narrow the table to one major
+// from the UI. Populate the dropdown from /api/majors instead of
+// hard-coding majors, so it stays correct as records change.
+async function loadMajors() {
+  const select = $("majorFilter");
+  const selected = select.value;
+  try {
+    const majors = await api("/api/majors");
+    select.replaceChildren(new Option("All majors", ""));
+    for (const major of majors) select.add(new Option(major, major));
+    // Keep the current filter across refreshes (e.g. after adding a
+    // student), but drop it if that major no longer exists — say the
+    // last student in it was deleted or moved to another major —
+    // rather than silently filtering the table to nothing.
+    select.value = majors.includes(selected) ? selected : "";
+  } catch (_) {
+    // A failed majors fetch must not break the rest of the dashboard;
+    // the dropdown simply stays on "All majors".
+    select.value = "";
+  }
+}
+
 async function loadStats() {
   const s = await api("/api/stats");
   $("totalStudents").textContent = s.total_students;
@@ -40,6 +64,7 @@ async function loadStudents() {
   const params = new URLSearchParams();
   if ($("searchInput").value.trim()) params.set("search", $("searchInput").value.trim());
   if ($("statusFilter").value) params.set("status", $("statusFilter").value);
+  if ($("majorFilter").value) params.set("major", $("majorFilter").value);
   // Ask for one row more than a page holds: a full page of exactly
   // PAGE_SIZE rows used to leave Next enabled even when there was no
   // next page (e.g. exactly 50 students), and clicking it fetched an
@@ -100,6 +125,7 @@ async function deleteStudent(id) {
   try {
     await api(`/api/students/${id}`, {method:"DELETE"});
     notice("Student deleted.");
+    await loadMajors();
     await Promise.all([loadStudents(), loadStats()]);
   } catch(e){ notice(e.message,true); }
 }
@@ -117,6 +143,7 @@ $("studentForm").addEventListener("submit", async e => {
       method:id ? "PUT" : "POST", body:JSON.stringify(payload)
     });
     closeModal(); notice(id ? "Student updated." : "Student added.");
+    await loadMajors();
     await Promise.all([loadStudents(), loadStats()]);
   } catch(e){ notice(e.message,true); }
 });
@@ -125,8 +152,9 @@ $("newStudentBtn").onclick=()=>openModal();
 $("closeModal").onclick=closeModal;
 $("cancelBtn").onclick=closeModal;
 $("statusFilter").onchange=()=>{page=0;loadStudents();};
+$("majorFilter").onchange=()=>{page=0;loadStudents();};
 $("searchInput").oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{page=0;loadStudents();},250)};
 $("prevPage").onclick=()=>{if(page>0){page-=1;loadStudents();}};
 $("nextPage").onclick=()=>{if(!$("nextPage").disabled){page+=1;loadStudents();}};
 $("studentModal").addEventListener("click", e=>{if(e.target===$("studentModal"))closeModal()});
-Promise.all([loadStudents(), loadStats()]);
+Promise.all([loadStudents(), loadStats(), loadMajors()]);
