@@ -1,5 +1,6 @@
 const $ = id => document.getElementById(id);
 let searchTimer;
+let noticeTimer;
 // The list endpoint caps a page at 50 rows (default limit 50, max
 // 100), but the dashboard used to fetch one page only — with more
 // than 50 students the rest were unreachable from the UI. Track the
@@ -25,7 +26,11 @@ function esc(value) {
 function notice(message, error=false) {
   $("notice").className = "notice" + (error ? " error" : "");
   $("notice").textContent = message;
-  setTimeout(() => { $("notice").className=""; $("notice").textContent=""; }, 3000);
+  // Cancel the previous notice's hide timer first: without this, a
+  // second notice shown within 3 seconds was wiped early by the
+  // first notice's timer, sometimes almost immediately.
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => { $("notice").className=""; $("notice").textContent=""; }, 3000);
 }
 
 // The API has always supported filtering by major (and /api/majors
@@ -143,6 +148,20 @@ $("studentForm").addEventListener("submit", async e => {
       method:id ? "PUT" : "POST", body:JSON.stringify(payload)
     });
     closeModal(); notice(id ? "Student updated." : "Student added.");
+    if (!id) {
+      // The list is newest-first, so a new student belongs at the
+      // top of page 1 — but the refresh used to stay on whatever
+      // page (and filters) were showing, so adding a student from
+      // page 2+ (or under a filter the new record does not match)
+      // never showed the record just created. Reset to the
+      // unfiltered first page so it is visible; edits keep the
+      // current page and filters.
+      page = 0;
+      clearTimeout(searchTimer);
+      $("searchInput").value = "";
+      $("statusFilter").value = "";
+      $("majorFilter").value = "";
+    }
     await loadMajors();
     await Promise.all([loadStudents(), loadStats()]);
   } catch(e){ notice(e.message,true); }
